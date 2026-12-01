@@ -271,9 +271,8 @@ const STUDENT_ROSTER = {
       teacherName,
       teacherId:         slugifyTeacherId(teacherName),
       classroom:         String(row["Classroom"] || "").trim(),
-      // paceEnabled / dailyPulseEnabled report what SharePoint holds (blank =
-      // No). They no longer decide who is in PACE or Daily Pulse — every
-      // active student is — and an Edit save turns any No into Yes.
+      // Blank eligibility flags are treated as disabled. Active still
+      // defaults to true for compatibility with older roster records.
       active:            normalizeRosterBoolean(row["Active"],             true),
       paceEnabled:       normalizeRosterBoolean(row["PACE Enabled"],       false),
       dailyPulseEnabled: normalizeRosterBoolean(row["Daily Pulse Enabled"], false)
@@ -565,40 +564,28 @@ const STUDENT_ROSTER = {
     return this.getActive().filter(s => this._matchesTeacher(s, teacherName));
   },
 
-  // Every active student is in PACE and Daily Pulse — there is no per-student
-  // opt-in. The "PACE Enabled" / "Daily Pulse Enabled" columns are written
-  // Yes for every student (see NEW_STUDENT_FLAGS) but never filter anyone
-  // out, so an older record still saved as No is not left out.
-
-  // PACE: every active student. Intentionally NOT restricted by teacher —
-  // PACE is a shared intervention workflow, not a per-classroom one; a
-  // teacher may need to log a visit for a student outside their own
-  // classroom. Same result for admin and teacher.
+  // PACE is shared across classrooms, so scope the roster by eligibility.
   getPaceEnabled() {
-    return this.getActive();
+    return this.getActive().filter(s => s.paceEnabled);
   },
 
-  // Daily Pulse (administrator view): every active student, no teacher
-  // restriction.
+  // Administrators see all Daily Pulse-eligible students.
   getDailyPulseEnabled() {
-    return this.getActive();
+    return this.getActive().filter(s => s.dailyPulseEnabled);
   },
 
-  // Daily Pulse (teacher view): every active student assigned to this
-  // specific teacher.
+  // Teachers see Daily Pulse-eligible students assigned to them.
   getDailyPulseForTeacher(teacherName) {
     return this.getDailyPulseEnabled().filter(s => this._matchesTeacher(s, teacherName));
   }
 };
 
-// Every student is Active, PACE Enabled and Daily Pulse Enabled. Both Add
-// Student forms (Students page and Setup → Students) save exactly these
-// values, and no form shows checkboxes for them. A student leaves the lists
-// only by being deactivated (Setup → Students → Deactivate).
-const NEW_STUDENT_FLAGS = Object.freeze({
+// Both Add Student forms create an active student. Administrators manage
+// PACE and Daily Pulse eligibility for existing students in Setup.
+const QUICK_ADD_STUDENT_DEFAULTS = Object.freeze({
   active:            true,
-  paceEnabled:       true,
-  dailyPulseEnabled: true
+  paceEnabled:       false,
+  dailyPulseEnabled: false
 });
 
 /* ── Teacher Directory (live IEP_Users2 — active, Role includes Teacher) ──────── */
@@ -3157,8 +3144,8 @@ const APP = {
 
     if (roster.length === 0) {
       const emptyMsg = user.isAdmin
-        ? "No active students are currently available."
-        : "No active students are assigned to you.";
+        ? "No Daily Pulse-enabled students are currently available."
+        : "No Daily Pulse-enabled students are assigned to you.";
       el.innerHTML = `
         <div class="walk-page-header"><h2 class="walk-page-title">Daily Pulse</h2></div>
         <div class="card"><p class="empty-state-text">${escHtml(emptyMsg)}</p></div>`;
@@ -4383,16 +4370,13 @@ const APP = {
     const paceLogs = DB.getPaceLogs();
 
     // PACE is intentionally NOT restricted to the signed-in teacher's own
-    // classroom — it's a shared intervention workflow, so both admins and
-    // teachers see every active student, school-wide.
-    // Grouping by teacher below is presentation only; it does not remove
-    // any student.
+    // classroom. Both admins and teachers see active PACE-enabled students.
     const paceRoster = STUDENT_ROSTER.getPaceEnabled();
 
     if (paceRoster.length === 0) {
       el.innerHTML = `
         <div class="walk-page-header"><h2 class="walk-page-title">PACE Log</h2></div>
-        <div class="card"><p class="empty-state-text">No active students are currently available.</p></div>`;
+        <div class="card"><p class="empty-state-text">No PACE-enabled students are currently available.</p></div>`;
       return;
     }
 
@@ -5767,12 +5751,9 @@ const APP = {
       if (d.last  !== (existing.lastName  || ""))      logical.last = d.last;
       if (d.teacher !== (existing.teacherName || ""))  logical.teacher = d.teacher;
       if (d.classroom !== (existing.classroom || ""))  logical.classroom = d.classroom;
-      // Every student is PACE + Daily Pulse enabled: an older record still saved as No is fixed on save.
-      if (!existing.paceEnabled)                       logical.paceEnabled = true;
-      if (!existing.dailyPulseEnabled)                 logical.dailyPulseEnabled = true;
       if (!Object.keys(logical).length) { showToast("No changes to save."); this._closeStudentForm(); return; }
     } else {
-      Object.assign(logical, { first: d.first, last: d.last, teacher: d.teacher, ...NEW_STUDENT_FLAGS });
+      Object.assign(logical, { first: d.first, last: d.last, teacher: d.teacher, ...QUICK_ADD_STUDENT_DEFAULTS });
       if (d.classroom) logical.classroom = d.classroom; // a blank classroom is simply not sent
     }
 
@@ -6083,12 +6064,18 @@ const APP = {
         <div class="card-title">Students (${students.length})</div>
         ${students.length === 0
           ? `<div class="empty-state"><div class="empty-icon">🪪</div><p>No students found in ${escHtml(sourceList)}.</p></div>`
-          : `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Teacher</th><th>Classroom</th><th>Active</th><th></th></tr></thead><tbody>
+          : `<div class="table-wrap"><table><thead><tr><th>Student</th><th>Teacher</th><th>Classroom</th><th>Active</th><th>PACE</th><th>Daily Pulse</th><th></th></tr></thead><tbody>
               ${students.map(s => `<tr class="${s.active ? "" : "row-inactive"}">
                 <td><strong>${escHtml(s.name)}</strong></td>
                 <td class="text-muted">${escHtml(s.teacherName) || "—"}</td>
                 <td class="text-muted">${escHtml(s.classroom) || "—"}</td>
                 <td>${s.active ? '<span class="badge badge-green">Active</span>' : '<span class="badge badge-slate">Inactive</span>'}</td>
+                <td><button type="button" class="btn btn-secondary btn-sm student-eligibility-btn" data-sp-id="${escHtml(s.id)}"
+                    data-flag="paceEnabled" aria-label="PACE eligibility for ${escHtml(s.name)}"
+                    aria-pressed="${s.paceEnabled}">${s.paceEnabled ? "Enabled" : "Disabled"}</button></td>
+                <td><button type="button" class="btn btn-secondary btn-sm student-eligibility-btn" data-sp-id="${escHtml(s.id)}"
+                    data-flag="dailyPulseEnabled" aria-label="Daily Pulse eligibility for ${escHtml(s.name)}"
+                    aria-pressed="${s.dailyPulseEnabled}">${s.dailyPulseEnabled ? "Enabled" : "Disabled"}</button></td>
                 <td>${s.active
                   ? `<button class="btn btn-danger btn-sm deactivate-student-btn" data-sp-id="${escHtml(s.id)}" data-name="${escHtml(s.name)}">Deactivate</button>`
                   : `<button class="btn btn-secondary btn-sm reactivate-student-btn" data-sp-id="${escHtml(s.id)}" data-name="${escHtml(s.name)}">Reactivate</button>`}
@@ -6225,9 +6212,7 @@ const APP = {
         try { dupes = STUDENT_ROSTER.findDuplicates(firstName, lastName); }
         catch (err) { showToast(`Nothing was saved: ${err.message}`, "error"); return; }
         if (dupes.length && !confirm(`"${firstName} ${lastName}" may already be on the roster (${dupes.map(m => `${m.teacherName || "no teacher"}, ${m.active ? "active" : "inactive"}`).join("; ")}). Add a separate student anyway?`)) return;
-        // Same verified, type-aware write path and same NEW_STUDENT_FLAGS (all three
-        // on) as the Students page — see STUDENT_ROSTER.create(). (Blank classroom is simply not sent.)
-        const values = { first: firstName, last: lastName, teacher, ...NEW_STUDENT_FLAGS };
+        const values = { first: firstName, last: lastName, teacher, ...QUICK_ADD_STUDENT_DEFAULTS };
         if (classroom) values.classroom = classroom;
         const res = await STUDENT_ROSTER.create(values);
         const say = STUDENT_ROSTER.describeResult(res, `${firstName} ${lastName}`);
@@ -6236,6 +6221,24 @@ const APP = {
       });
 
       tc.addEventListener("click", async e => {
+        const eligibilityBtn = e.target.closest(".student-eligibility-btn");
+        if (eligibilityBtn) {
+          if (eligibilityBtn.disabled) return;
+          const { spId, flag } = eligibilityBtn.dataset;
+          if (flag !== "paceEnabled" && flag !== "dailyPulseEnabled") return;
+          const student = STUDENT_ROSTER.find(spId);
+          if (!student) return;
+          eligibilityBtn.disabled = true;
+          try {
+            const res = await STUDENT_ROSTER.update(spId, { [flag]: !student[flag] });
+            const say = STUDENT_ROSTER.describeResult(res, student.name);
+            showToast(say.message, say.ok ? "success" : "error");
+            await SETUP_DATA.refresh();
+          } finally {
+            eligibilityBtn.disabled = false;
+          }
+          return;
+        }
         const deactivateBtn = e.target.closest(".deactivate-student-btn");
         const reactivateBtn = e.target.closest(".reactivate-student-btn");
         const toggle = async (btn, active, confirmText, doneText) => {
