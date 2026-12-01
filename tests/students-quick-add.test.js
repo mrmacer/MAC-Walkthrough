@@ -163,9 +163,6 @@ const fill = (c, v) => {
   if ("last" in v)      d.getElementById("stuLast").value = v.last;
   if ("teacher" in v)   d.getElementById("stuTeacher").value = v.teacher;
   if ("classroom" in v) d.getElementById("stuClassroom").value = v.classroom;
-  d.getElementById("stuActive").checked = "active" in v ? v.active : true;
-  d.getElementById("stuPace").checked   = "pace" in v ? v.pace : false;
-  d.getElementById("stuPulse").checked  = "pulse" in v ? v.pulse : false;
 };
 
 /* ── 1–2. sidebar + authorization ────────────────────────────────────────── */
@@ -254,9 +251,7 @@ async function addStudentOpensQuickFormWithCanonicalTeachersAndSafeDefaults() {
   assert.ok(!/Some Admin|Old Teacher/.test(html), "non-teachers and inactive teachers are not offered");
 
   // items 7–8: only Active starts on; eligibility flags stay opt-in.
-  assert.match(html, /id="stuActive" checked/);
-  assert.ok(!/id="stuPace" checked/.test(html), "PACE Enabled is not blindly enabled");
-  assert.ok(!/id="stuPulse" checked/.test(html), "Daily Pulse Enabled is not blindly enabled");
+  assert.doesNotMatch(html, /type="checkbox"/, "Add Student has no flag controls");
   assert.deepEqual(plain(vm.runInContext("QUICK_ADD_STUDENT_DEFAULTS", c.context)),
     { active: true, paceEnabled: false, dailyPulseEnabled: false });
   assert.ok(Object.isFrozen(vm.runInContext("QUICK_ADD_STUDENT_DEFAULTS", c.context)));
@@ -283,7 +278,7 @@ async function validationRequiresNameAndTeacher() {
 async function saveCreatesThroughTheExistingRosterPathWithExactColumns() {
   const c = await readyContext();
   c.APP._openStudentAdd();
-  fill(c, { first: "  Mia ", last: "Lopez", teacher: "Bossons, A", classroom: "Room 12", pace: true });
+  fill(c, { first: "  Mia ", last: "Lopez", teacher: "Bossons, A", classroom: "Room 12" });
   await c.APP._saveStudentForm(false);
 
   assert.equal(c.state.calls.create.length, 1, "item 9: one create");
@@ -291,7 +286,7 @@ async function saveCreatesThroughTheExistingRosterPathWithExactColumns() {
   assert.equal(listName, ROSTER_LIST, "written to IEP_Students_2026_27 via STUDENT_ROSTER._listName()");
   assert.deepEqual(plain(fields), {
     "Student First Name": "Mia", "Student Last Name": "Lopez", "Teacher": "Bossons, A", "Classroom": "Room 12",
-    "Active": "Yes", "PACE Enabled": "Yes", "Daily Pulse Enabled": "No"
+    "Active": "Yes", "PACE Enabled": "No", "Daily Pulse Enabled": "No"
   });
   assert.ok(Object.keys(fields).every(k => KNOWN_COLUMNS.includes(k)), "item 20: only existing roster columns — no schema change");
 
@@ -304,17 +299,14 @@ async function saveCreatesThroughTheExistingRosterPathWithExactColumns() {
 async function savedStudentsFeedPaceAndDailyPulseThroughTheSharedRoster() {
   const c = await readyContext();
   c.APP._openStudentAdd();
-  fill(c, { first: "Pace", last: "Kid", teacher: "Bossons, A", pace: true });
-  await c.APP._saveStudentForm(false);
-  c.APP._openStudentAdd();
   fill(c, { first: "Plain", last: "Kid", teacher: "Bossons, A" });
   await c.APP._saveStudentForm(false);
 
   const pace = c.STUDENT_ROSTER.getPaceEnabled().map(s => s.name);
-  assert.ok(pace.includes("Pace Kid"), "items 16–17: PACE reads the same roster");
+  assert.ok(pace.includes("Jane Doe"), "existing PACE eligibility remains effective");
   assert.ok(!pace.includes("Plain Kid"), "a student saved with defaults is NOT PACE-eligible");
   const pulse = c.STUDENT_ROSTER.getDailyPulseEnabled().map(s => s.name);
-  assert.ok(!pulse.includes("Plain Kid") && !pulse.includes("Pace Kid"), "Daily Pulse stays opt-in");
+  assert.ok(!pulse.includes("Plain Kid"), "Daily Pulse stays opt-in");
 }
 
 async function saveWaitsForSharePointAndFailuresNeverShowSuccess() {
@@ -387,7 +379,7 @@ async function duplicateProtectionWarnsAndNeverOverwrites() {
 async function saveAndAddAnotherKeepsFormOpenAndResetsToDefaults() {
   const c = await readyContext();
   c.APP._openStudentAdd();
-  fill(c, { first: "First", last: "One", teacher: "Bossons, A", classroom: "Room 3", pace: true, pulse: true });
+  fill(c, { first: "First", last: "One", teacher: "Bossons, A", classroom: "Room 3" });
   await c.APP._saveStudentForm(true);
 
   assert.equal(c.state.calls.create.length, 1, "item 13: saved");
@@ -398,14 +390,15 @@ async function saveAndAddAnotherKeepsFormOpenAndResetsToDefaults() {
   assert.match(html, /id="stuLast"[^>]*value=""/);
   assert.match(html, /id="stuClassroom"[^>]*value=""/);
   assert.ok(!/<option value="Bossons, A" selected>/.test(html), "teacher cleared");
-  assert.match(html, /id="stuActive" checked/);
-  assert.ok(!/id="stuPace" checked/.test(html) && !/id="stuPulse" checked/.test(html), "flags back to defaults");
+  assert.doesNotMatch(html, /type="checkbox"/);
   assert.match(listHtml(c), /First One/, "the saved student is already listed");
 
   fill(c, { first: "Second", last: "Two", teacher: "Stock, N" });
   await c.APP._saveStudentForm(true);
   assert.equal(c.state.calls.create.length, 2, "next student entered immediately");
   assert.equal(plain(c.state.calls.create[1].fields)["Teacher"], "Stock, N");
+  assert.equal(c.state.calls.create[1].fields["PACE Enabled"], "No");
+  assert.equal(c.state.calls.create[1].fields["Daily Pulse Enabled"], "No");
 }
 
 /* ── 14. editing ─────────────────────────────────────────────────────────── */
@@ -417,25 +410,26 @@ async function editUsesTheExistingUpdatePathAndSendsOnlyChanges() {
   assert.match(formHtml(c), /id="stuFirst"[^>]*value="Jane"/);
   assert.match(formHtml(c), /<option value="Bossons, A" selected>/);
   assert.ok(!/Save &amp; Add Another/.test(formHtml(c)), "no add-another on edit");
+  assert.doesNotMatch(formHtml(c), /type="checkbox"/, "eligibility is managed in Setup");
 
-  fill(c, { first: "Jane", last: "Doe", teacher: "Bossons, A", classroom: "Room 9", active: true, pace: true, pulse: false });
+  fill(c, { first: "Jane", last: "Doe", teacher: "Bossons, A", classroom: "Room 9" });
   await c.APP._saveStudentForm(false);
   assert.equal(c.state.calls.create.length, 0, "item 14: editing never creates");
   assert.equal(c.state.calls.update.length, 1);
   assert.deepEqual(plain(c.state.calls.update[0]), { listName: ROSTER_LIST, itemId: "s1", fields: { "Classroom": "Room 9" } });
   assert.match(listHtml(c), /Room 9/);
 
-  // Deactivating is an edit too — there is no delete path at all.
+  // Saving an unchanged student never writes or turns flags on.
   c.APP._openStudentEdit("s1");
-  fill(c, { first: "Jane", last: "Doe", teacher: "Bossons, A", classroom: "Room 9", active: false, pace: true });
+  fill(c, { first: "Jane", last: "Doe", teacher: "Bossons, A", classroom: "Room 9" });
   await c.APP._saveStudentForm(false);
-  assert.deepEqual(plain(c.state.calls.update[1].fields), { "Active": "No" });
+  assert.equal(c.state.calls.update.length, 1);
 
   // A rename that collides with another student is caught, but the student's own name isn't a "duplicate".
   c.APP._openStudentEdit("s1");
-  fill(c, { first: "Old", last: "Kid", teacher: "Bossons, A", classroom: "Room 9", active: false, pace: true });
+  fill(c, { first: "Old", last: "Kid", teacher: "Bossons, A", classroom: "Room 9" });
   await c.APP._saveStudentForm(false);
-  assert.equal(c.state.calls.update.length, 2, "rename onto an existing student is held for confirmation");
+  assert.equal(c.state.calls.update.length, 1, "rename onto an existing student is held for confirmation");
   assert.match(formHtml(c), /Save anyway/);
 }
 
