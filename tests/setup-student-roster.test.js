@@ -181,9 +181,6 @@ async function verifyAddStudentWritesProductionFieldsWithDefaults() {
   document.getElementById("newStudentLastName").value  = "Kim";
   document.getElementById("newStudentTeacher").value   = "Stock";
   document.getElementById("newStudentClassroom").value = "Room 3";
-  document.getElementById("newStudentActive").checked  = true;
-  document.getElementById("newStudentPace").checked    = false;
-  document.getElementById("newStudentPulse").checked   = false;
 
   await document.getElementById("addStudentBtn")._handlers.click[0]();
 
@@ -204,14 +201,13 @@ async function verifyAddStudentWritesProductionFieldsWithDefaults() {
   assert.equal("Student Name" in write.fields, false, "must not combine into the old pilot-style single name field");
 }
 
-function verifyDefaultCheckboxMarkup() {
-  // The stub DOM can't read the `checked` attribute out of a raw HTML
-  // string, so the actual default state is asserted directly against the
-  // rendered markup for the three checkboxes.
+function verifyEligibilityControlsAreSeparateFromAdd() {
   const formFn = app.match(/_renderStudentsTab\(\) \{[^]*?\n  \},/)[0];
-  assert.match(formFn, /id="newStudentActive"[^>]*checked>/, "Active must default to checked (Yes)");
-  assert.doesNotMatch(formFn, /id="newStudentPace"[^>]*checked>/, "PACE Enabled must default to unchecked (No)");
-  assert.doesNotMatch(formFn, /id="newStudentPulse"[^>]*checked>/, "Daily Pulse Enabled must default to unchecked (No)");
+  const addForm = formFn.slice(formFn.indexOf("<h3>Add Student</h3>"), formFn.indexOf('id="addStudentBtn"'));
+  assert.doesNotMatch(addForm, /type="checkbox"|student-eligibility-btn/);
+  assert.match(formFn, /<th>PACE<\/th><th>Daily Pulse<\/th>/);
+  assert.match(formFn, /data-flag="paceEnabled"/);
+  assert.match(formFn, /data-flag="dailyPulseEnabled"/);
 }
 
 async function verifyToggleTogglePatchesExistingItemNoDuplicate() {
@@ -258,6 +254,8 @@ async function verifyAdminPanelRequiredForWrites() {
   const fakeEvent = (selector, dataset) => ({ target: { closest: sel => (sel === selector ? { dataset } : null) } });
   await tc._handlers.click[0](fakeEvent(".deactivate-student-btn", { spId: "roster-1", name: "Jane Doe" }));
   assert.equal(calls.updateMappedListItem.length, 0, "deactivate must also be blocked when MAC_ADMIN_PANEL_ALLOWED is false");
+  await tc._handlers.click[0](fakeEvent(".student-eligibility-btn", { spId: "roster-1", flag: "paceEnabled" }));
+  assert.equal(calls.updateMappedListItem.length, 0, "eligibility must also be blocked without access");
 }
 
 function verifyRequireSetupAdminUsesAdminPanelBoundary() {
@@ -288,7 +286,7 @@ Promise.all([
   verifyAdminPanelRequiredForWrites()
 ])
   .then(() => {
-    verifyDefaultCheckboxMarkup();
+    verifyEligibilityControlsAreSeparateFromAdd();
     verifyRequireSetupAdminUsesAdminPanelBoundary();
     verifyNoMigrationOrDeletionOfPilotList();
     console.log("Setup Students → production roster tests passed.");

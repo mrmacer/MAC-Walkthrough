@@ -326,9 +326,6 @@ const fill = (b, v) => {
   d.getElementById("stuLast").value = v.last ?? "";
   d.getElementById("stuTeacher").value = v.teacher ?? "Bossons, A";
   d.getElementById("stuClassroom").value = v.classroom ?? "";
-  d.getElementById("stuActive").checked = v.active ?? true;
-  d.getElementById("stuPace").checked = v.pace ?? false;
-  d.getElementById("stuPulse").checked = v.pulse ?? false;
 };
 const listHtml = b => b.document.registry["stuList"].innerHTML;
 const formHtml = b => b.document.registry["stuFormHost"].innerHTML;
@@ -382,7 +379,7 @@ async function addEditAndRefreshPreserveBothNamesInEveryLayout() {
 
     // 1–4. Add Adelaide Testwell.
     b.APP._openStudentAdd();
-    fill(b, { first: "Adelaide", last: "Testwell", classroom: "Room 4", pace: true });
+    fill(b, { first: "Adelaide", last: "Testwell", classroom: "Room 4" });
     await b.APP._saveStudentForm(false);
     assert.equal(sp.state.posts.length, 1, `${L}: exactly one create`);
     assert.ok(sp.state.posts.every(f => !("LinkTitle" in f) && !("LinkTitleNoMenu" in f)), `${L}: a computed/read-only column is never written`);
@@ -392,7 +389,7 @@ async function addEditAndRefreshPreserveBothNamesInEveryLayout() {
     assert.equal(created.fields.Teacher, "Bossons, A");
     const flag = v => (scn.flagKind === "boolean" ? v === "Yes" : v);   // how this column type stores Yes/No
     assert.equal(created.fields.Active, flag("Yes"), `${L}: Active stored in the column's own type`);
-    assert.equal(created.fields.PACEEnabled, flag("Yes"));
+    assert.equal(created.fields.PACEEnabled, flag("No"));
     assert.equal(created.fields.DailyPulseEnabled, flag("No"));
     assert.match(listHtml(b), /Adelaide Testwell/, `${L}: directory shows the full name`);
     assert.equal(b.toasts.filter(t => t.t === "error").length, 0, `${L}: no error`);
@@ -410,7 +407,7 @@ async function addEditAndRefreshPreserveBothNamesInEveryLayout() {
     assert.match(formHtml(b), /id="stuLast"[^>]*value="Testwell"/, `${L}: Edit shows the last name`);
 
     // 6. Edit the first name → only that column is sent; id/teacher/flags unchanged.
-    fill(b, { first: "Adeline", last: "Testwell", classroom: "Room 4", pace: true });
+    fill(b, { first: "Adeline", last: "Testwell", classroom: "Room 4" });
     await b.APP._saveStudentForm(false);
     const patch1 = sp.state.patches.at(-1);
     assert.equal(patch1.id, newId, `${L}: same record id`);
@@ -418,7 +415,7 @@ async function addEditAndRefreshPreserveBothNamesInEveryLayout() {
     assert.equal(sp.state.items.find(i => i.id === newId).fields[scn.keys.first], "Adeline");
     // 7. Edit the last name.
     b.APP._openStudentEdit(newId);
-    fill(b, { first: "Adeline", last: "Testwelp", classroom: "Room 4", pace: true });
+    fill(b, { first: "Adeline", last: "Testwelp", classroom: "Room 4" });
     await b.APP._saveStudentForm(false);
     assert.deepEqual(plain(sp.state.patches.at(-1).fields), { [scn.keys.last]: "Testwelp" });
     const after = sp.state.items.find(i => i.id === newId).fields;
@@ -426,7 +423,7 @@ async function addEditAndRefreshPreserveBothNamesInEveryLayout() {
     assert.equal(after[scn.keys.last], "Testwelp");
     // 9–11. id, teacher and flags untouched by name edits.
     assert.equal(after.Teacher, "Bossons, A");
-    assert.deepEqual([after.Active, after.PACEEnabled, after.DailyPulseEnabled], [flag("Yes"), flag("Yes"), flag("No")]);
+    assert.deepEqual([after.Active, after.PACEEnabled, after.DailyPulseEnabled], [flag("Yes"), flag("No"), flag("No")]);
     assert.equal(sp.state.items.filter(i => i.fields[scn.keys.last] === "Testwelp").length, 1, `${L}: still one record, not a re-create`);
 
     // 12. A pre-existing record with NO first name can be repaired through Edit.
@@ -577,9 +574,6 @@ async function sameDefectWasAlsoBreakingSetupStudentsAndEditAndNowReadsAreHarden
   d.getElementById("newStudentLastName").value = "Reyes";
   d.getElementById("newStudentTeacher").value = "Bossons, A";
   d.getElementById("newStudentClassroom").value = "";
-  d.getElementById("newStudentActive").checked = true;
-  d.getElementById("newStudentPace").checked = false;
-  d.getElementById("newStudentPulse").checked = false;
   await d.registry["addStudentBtn"]._handlers.click[0]();
   assert.equal(sp.state.items.at(-1).fields.Title, "Sofia");
 
@@ -676,15 +670,15 @@ async function flagPayloadsMatchTheRealColumnTypes() {
     const sp = makeSharePoint(SCENARIOS.find(x => x.label === label));
     const b = await openBrowser(sp);
     b.APP._openStudentAdd();
-    fill(b, { first: "Adelaide", last: "Testwell", active: true, pace: true, pulse: false });
+    fill(b, { first: "Adelaide", last: "Testwell" });
     await b.APP._saveStudentForm(false);
     assert.equal(b.toasts.filter(t => t.t === "error").length, 0, `${kind}: saved without error`);
     const sent = plain(sp.state.posts[0]);
-    assert.deepEqual([sent.Active, sent.PACEEnabled, sent.DailyPulseEnabled], [yes, yes, no], `${kind}: flags sent as ${JSON.stringify(yes)}/${JSON.stringify(no)}`);
+    assert.deepEqual([sent.Active, sent.PACEEnabled, sent.DailyPulseEnabled], [yes, no, no], `${kind}: flags sent as ${JSON.stringify(yes)}/${JSON.stringify(no)}`);
     assert.equal(typeof sent.Active, kind === "boolean" ? "boolean" : "string");
     // the values read back mean the same thing to PACE / Daily Pulse
     const rec = b.STUDENT_ROSTER.find(sp.state.items.at(-1).id);
-    assert.deepEqual([rec.active, rec.paceEnabled, rec.dailyPulseEnabled], [true, true, false]);
+    assert.deepEqual([rec.active, rec.paceEnabled, rec.dailyPulseEnabled], [true, false, false]);
   }
 }
 
@@ -755,30 +749,31 @@ async function setupAdd(b, v) {
   d.getElementById("newStudentLastName").value = v.last;
   d.getElementById("newStudentTeacher").value = v.teacher ?? "Bossons, A";
   d.getElementById("newStudentClassroom").value = v.classroom ?? "";
-  d.getElementById("newStudentActive").checked = v.active ?? true;
-  d.getElementById("newStudentPace").checked = v.pace ?? false;
-  d.getElementById("newStudentPulse").checked = v.pulse ?? false;
   await d.registry["addStudentBtn"]._handlers.click[0]();
 }
-async function setupToggle(b, cls, id, name) {
-  const btn = { dataset: { spId: id, name } };
+async function setupToggle(b, cls, id, name, flag) {
+  const btn = { dataset: { spId: id, name, flag } };
   const evt = { target: { closest: sel => (sel === cls ? btn : null) } };
   b.APP._bindSetupTabEvents("students");
-  for (const h of b.document.registry["tabContent"]._handlers.click) await h(evt);
+  await b.document.registry["tabContent"]._handlers.click.at(-1)(evt);
 }
 
 async function setupStudentsWorksWithBooleanEligibilityColumns() {
   const sp = makeSharePoint(byLabel(PROD_B));
   const b = await openBrowser(sp);
-  await setupAdd(b, { first: "Sofia", last: "Reyes", pace: true });
+  await setupAdd(b, { first: "Sofia", last: "Reyes" });
   assert.equal(b.toasts.filter(t => t.t === "error").length, 0, "no error");
   assert.match(b.toasts.find(t => /added/.test(t.m)).m, /Student "Sofia Reyes" added/);
   const sent = plain(sp.state.posts[0]);
-  assert.deepEqual([sent.Active, sent.PACEEnabled, sent.DailyPulseEnabled], [true, true, false], "real booleans, never 'Yes'/'No' text");
+  assert.deepEqual([sent.Active, sent.PACEEnabled, sent.DailyPulseEnabled], [true, false, false], "real booleans, never 'Yes'/'No' text");
   assert.equal(sent.Title, "Sofia", "first name → the writable Title column");
   assert.ok(!("LinkTitle" in sent) && !("LinkTitleNoMenu" in sent));
 
   const id = sp.state.items.at(-1).id;
+  await setupToggle(b, ".student-eligibility-btn", id, "Sofia Reyes", "paceEnabled");
+  assert.deepEqual(plain(sp.state.patches.at(-1)), { id, fields: { PACEEnabled: true } });
+  await setupToggle(b, ".student-eligibility-btn", id, "Sofia Reyes", "paceEnabled");
+  assert.deepEqual(plain(sp.state.patches.at(-1)), { id, fields: { PACEEnabled: false } });
   await setupToggle(b, ".deactivate-student-btn", id, "Sofia Reyes");
   assert.deepEqual(plain(sp.state.patches.at(-1)), { id, fields: { Active: false } }, "deactivate = boolean false, that record only");
   assert.equal(sp.state.items.find(i => i.id === id).fields.Active, false);
@@ -791,11 +786,13 @@ async function setupStudentsWorksWithBooleanEligibilityColumns() {
 async function setupStudentsWorksWithChoiceEligibilityColumns() {
   const sp = makeSharePoint(byLabel(PROD_C));
   const b = await openBrowser(sp);
-  await setupAdd(b, { first: "Sofia", last: "Reyes", pulse: true });
+  await setupAdd(b, { first: "Sofia", last: "Reyes" });
   assert.equal(b.toasts.filter(t => t.t === "error").length, 0);
   const sent = plain(sp.state.posts[0]);
-  assert.deepEqual([sent.Active, sent.PACEEnabled, sent.DailyPulseEnabled], ["Yes", "No", "Yes"], "valid configured choices");
+  assert.deepEqual([sent.Active, sent.PACEEnabled, sent.DailyPulseEnabled], ["Yes", "No", "No"], "valid configured choices");
   const id = sp.state.items.at(-1).id;
+  await setupToggle(b, ".student-eligibility-btn", id, "Sofia Reyes", "dailyPulseEnabled");
+  assert.deepEqual(plain(sp.state.patches.at(-1)), { id, fields: { DailyPulseEnabled: "Yes" } });
   await setupToggle(b, ".deactivate-student-btn", id, "Sofia Reyes");
   assert.deepEqual(plain(sp.state.patches.at(-1).fields), { Active: "No" });
   assert.equal(b.toasts.filter(t => t.t === "error").length, 0);
@@ -805,20 +802,21 @@ async function setupAndStudentsPageProduceTheSamePayloadForTheSameInput() {
   for (const label of [PROD, PROD_B, PROD_C]) {
     const a = makeSharePoint(byLabel(label)), c = makeSharePoint(byLabel(label));
     const viaSetup = await openBrowser(a);
-    await setupAdd(viaSetup, { first: "Adelaide", last: "Testwell", classroom: "Room 4", pace: true });
+    await setupAdd(viaSetup, { first: "Adelaide", last: "Testwell", classroom: "Room 4" });
     const viaPage = await openBrowser(c);
     viaPage.APP._openStudentAdd();
-    fill(viaPage, { first: "Adelaide", last: "Testwell", classroom: "Room 4", pace: true });
+    fill(viaPage, { first: "Adelaide", last: "Testwell", classroom: "Room 4" });
     await viaPage.APP._saveStudentForm(false);
     assert.deepEqual(plain(a.state.posts), plain(c.state.posts), `${label}: identical write payload from both screens`);
     assert.equal(a.state.posts.length, 1);
-    // ...and a Setup deactivate matches the page's Active edit
+    // A routine edit only writes the changed classroom.
     const id = a.state.items.at(-1).id;
-    await setupToggle(viaSetup, ".deactivate-student-btn", id, "Adelaide Testwell");
-    viaPage.APP._openStudentEdit(c.state.items.at(-1).id);
-    fill(viaPage, { first: "Adelaide", last: "Testwell", classroom: "Room 4", active: false, pace: true });
+    viaPage.APP._openStudentEdit(id);
+    fill(viaPage, { first: "Adelaide", last: "Testwell", classroom: "Room 5" });
     await viaPage.APP._saveStudentForm(false);
-    assert.deepEqual(plain(a.state.patches.at(-1).fields), plain(c.state.patches.at(-1).fields), `${label}: identical Active patch`);
+    assert.deepEqual(plain(c.state.patches.at(-1)), { id, fields: { Classroom: "Room 5" } });
+    assert.equal(viaPage.STUDENT_ROSTER.find(id).paceEnabled, false);
+    assert.equal(viaPage.STUDENT_ROSTER.find(id).dailyPulseEnabled, false);
   }
 }
 
@@ -1189,19 +1187,13 @@ async function setupStudentsPaceAndDailyPulseStillWork() {
   const sp = makeSharePoint(SCENARIOS[0]);
   const b = await openBrowser(sp);
 
-  // Setup → Students' own Add Student (unchanged code) now also keeps the first name.
-  const d = b.document;
-  b.APP._bindSetupTabEvents("students");
-  d.getElementById("newStudentFirstName").value = "Sofia";
-  d.getElementById("newStudentLastName").value = "Reyes";
-  d.getElementById("newStudentTeacher").value = "Bossons, A";
-  d.getElementById("newStudentClassroom").value = "";
-  d.getElementById("newStudentActive").checked = true;
-  d.getElementById("newStudentPace").checked = true;
-  d.getElementById("newStudentPulse").checked = true;
-  await d.registry["addStudentBtn"]._handlers.click[0]();
+  await setupAdd(b, { first: "Sofia", last: "Reyes" });
   const sofia = sp.state.items.find(i => i.fields.StudentLastName === "Reyes");
   assert.equal(sofia.fields.Title, "Sofia", "Setup → Students: first name stored");
+  assert.equal(sofia.fields.PACEEnabled, "No");
+  assert.equal(sofia.fields.DailyPulseEnabled, "No");
+  await setupToggle(b, ".student-eligibility-btn", sofia.id, "Sofia Reyes", "paceEnabled");
+  await setupToggle(b, ".student-eligibility-btn", sofia.id, "Sofia Reyes", "dailyPulseEnabled");
 
   // PACE / Daily Pulse read the same roster with intact names and flags.
   const fresh = await openBrowser(sp);
